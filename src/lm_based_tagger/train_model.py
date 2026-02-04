@@ -42,7 +42,7 @@ EARLY_STOP = 2            # patience for early stopping
 LOW_FREQ_TAGS = {"CJ", "VM", "PRE", "V"}
 
 # === Label List & Mappings ===
-LABEL_LIST = ["CJ", "D", "DT", "N", "NM", "NPL", "P", "PRE", "V", "VM"]
+LABEL_LIST = ["CJ", "D", "DT", "N", "NM-A", "NM-B", "NPL", "P", "PRE", "V", "VM"]
 LABEL2ID   = {label: i for i, label in enumerate(LABEL_LIST)}
 ID2LABEL   = {i: label for label, i in LABEL2ID.items()}
 
@@ -165,7 +165,7 @@ def train_lm(script_dir: str):
         - Text report of macro-F1, token-level and identifier-level accuracy
     """
     # 1) Paths
-    input_path = os.path.join(script_dir, "input", "tagger_data.tsv")
+    input_path = os.path.join(script_dir, "input", "tagger_data_converted.tsv")
     output_dir = os.path.join(script_dir, "output")
     os.makedirs(output_dir, exist_ok=True)
 
