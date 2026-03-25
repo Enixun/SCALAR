@@ -152,6 +152,18 @@ class DistilBertCRFForTokenClassification(nn.Module):
             **kw,
         )
 
+        # Preserve custom config metadata saved with the fine-tuned checkpoint.
+        # This is required so inference uses the same feature layout as training.
+        if hasattr(cfg, "selected_features"):
+            model.config.selected_features = cfg.selected_features
+            model.bert.config.selected_features = cfg.selected_features
+        if hasattr(cfg, "position0_label_priors"):
+            model.config.position0_label_priors = cfg.position0_label_priors
+            model.bert.config.position0_label_priors = cfg.position0_label_priors
+        if hasattr(cfg, "pattern_postprocessing_default"):
+            model.config.pattern_postprocessing_default = cfg.pattern_postprocessing_default
+            model.bert.config.pattern_postprocessing_default = cfg.pattern_postprocessing_default
+
         # Attempt to load model.safetensors only
         try:
             if os.path.isdir(ckpt_dir):
@@ -168,6 +180,14 @@ class DistilBertCRFForTokenClassification(nn.Module):
                 )
 
             state_dict = load_safe_file(weight_path, device="cpu")
+
+            # Resize embeddings if vocab changed (e.g. special tokens added during training)
+            emb_key = "bert.embeddings.word_embeddings.weight"
+            if emb_key in state_dict:
+                saved_vocab = state_dict[emb_key].shape[0]
+                if saved_vocab != model.bert.embeddings.word_embeddings.num_embeddings:
+                    model.bert.resize_token_embeddings(saved_vocab)
+
             model.load_state_dict(state_dict)
             return model
 
