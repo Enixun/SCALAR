@@ -3,14 +3,14 @@ from transformers import DistilBertTokenizerFast, DistilBertForTokenClassificati
 from .distilbert_crf import DistilBertCRFForTokenClassification 
 from .distilbert_preprocessing import *
 
-NOMINAL_TAGS = {"N", "NM", "NPL"}
-POSITION0_PRIOR_TAGS = {"PRE", "NM", "N"}
-POSITION0_PRIOR_SOURCE_TAGS = {"PRE", "NM"}
+NOMINAL_TAGS = {"N", "NM-A", "NM-B", "NM-V", "NPL"}
+POSITION0_PRIOR_TAGS = {"PRE", "N"}
+POSITION0_PRIOR_SOURCE_TAGS = {"PRE", "NM-A", "NM-B", "NM-V"}
 
 class DistilBertTagger:
     """
     A lightweight wrapper around a DistilBERT+CRF or DistilBERT-only model for tagging identifier tokens
-    with part-of-speech-like grammar labels (e.g., V, NM, N, etc.).
+    with part-of-speech-like grammar labels (e.g., V, NM-A, NM-B, NM-V, N, etc.).
 
     Automatically handles:
     - Tokenization (with custom feature and position tokens)
@@ -86,7 +86,7 @@ class DistilBertTagger:
             head_pos = head_positions[-1]
             for i in range(head_pos):
                 if repaired[i] == "N":
-                    repaired[i] = "NM"
+                    repaired[i] = "NM-A" if i == head_pos - 1 else "NM-B"
 
         return repaired
 
@@ -123,7 +123,7 @@ class DistilBertTagger:
         pattern_postprocessing: bool | None = None,
     ):
         """
-        Tag a split identifier using the model, returning a sequence of grammar pattern labels (e.g., ["V", "NM", "N"]).
+        Tag a split identifier using the model, returning a sequence of grammar pattern labels (e.g., ["V", "NM-A", "N"]).
 
         Steps:
         1) Build full input token list:
@@ -138,7 +138,7 @@ class DistilBertTagger:
         5) Return a list of string labels corresponding to the original identifier tokens.
 
         Returns:
-            List[str]: a list of grammar tags (e.g., ['V', 'NM', 'N']) aligned to `tokens`
+            List[str]: a list of grammar tags (e.g., ['V', 'NM-A', 'N']) aligned to `tokens`
         """
         row = {
             "CONTEXT": context,

@@ -432,7 +432,7 @@ def prepare_dataset(
 
     Each row in the input DataFrame should contain:
         - tokens: List[str] (e.g., ['get', 'Employee', 'Name'])
-        - tags:   List[str] (e.g., ['V', 'NM', 'N'])
+        - tags:   List[str] (e.g., ['V', 'NM-A', 'N'])
         - CONTEXT: str (e.g., 'function')
 
     The function adds:
@@ -447,7 +447,7 @@ def prepare_dataset(
     Example Input:
         df = pd.DataFrame([{
             "tokens": ["get", "Employee", "Name"],
-            "tags": ["V", "NM", "N"],
+            "tags": ["V", "NM-A", "N"],
             "CONTEXT": "function"
         }])
 
@@ -456,7 +456,7 @@ def prepare_dataset(
             tokens:    ['@hung_get', '@no_digit', '@cvr_mid', '@func',
                         '@pos_0', 'get', '@pos_1', 'Employee', '@pos_2', 'Name']
             ner_tags:  [-100, -100, -100, -100,
-                        -100, 1, -100, 2, -100, 3]  # assuming label2id = {"V": 1, "NM": 2, "N": 3}
+                        -100, 1, -100, 2, -100, 3]  # assuming label2id = {"V": 1, "NM-A": 2, "N": 3}
     """
     active_features = normalize_selected_features(selected_features)
 

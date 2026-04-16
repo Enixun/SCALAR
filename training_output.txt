@@ -1,0 +1,98 @@
+Final Evaluation on Held-Out Set:
+Raw Held-Out Classification Report:
+              precision    recall  f1-score   support
+
+          CJ       1.00      1.00      1.00        31
+           D       0.98      0.95      0.97        60
+          DT       0.96      0.97      0.96        96
+           N       0.96      0.94      0.95       752
+        NM-A       0.61      0.60      0.61        72
+        NM-B       0.90      0.90      0.90       486
+        NM-V       0.69      0.67      0.68        30
+         NPL       0.98      0.96      0.97       124
+           P       0.97      0.98      0.97       162
+         PRE       0.87      0.89      0.88       116
+           V       0.89      0.94      0.92       306
+          VM       0.97      0.88      0.92        33
+
+    accuracy                           0.92      2268
+   macro avg       0.90      0.89      0.89      2268
+weighted avg       0.92      0.92      0.92      2268
+
+Postprocessed Held-Out Classification Report:
+/Users/cashley/.venvs/scanl_tagger3.12/lib/python3.12/site-packages/sklearn/metrics/_classification.py:1565: UndefinedMetricWarning: Recall is ill-defined and being set to 0.0 in labels with no true samples. Use `zero_division` parameter to control this behavior.
+  _warn_prf(average, modifier, f"{metric.capitalize()} is", len(result))
+/Users/cashley/.venvs/scanl_tagger3.12/lib/python3.12/site-packages/sklearn/metrics/_classification.py:1565: UndefinedMetricWarning: Recall is ill-defined and being set to 0.0 in labels with no true samples. Use `zero_division` parameter to control this behavior.
+  _warn_prf(average, modifier, f"{metric.capitalize()} is", len(result))
+/Users/cashley/.venvs/scanl_tagger3.12/lib/python3.12/site-packages/sklearn/metrics/_classification.py:1565: UndefinedMetricWarning: Recall is ill-defined and being set to 0.0 in labels with no true samples. Use `zero_division` parameter to control this behavior.
+  _warn_prf(average, modifier, f"{metric.capitalize()} is", len(result))
+              precision    recall  f1-score   support
+
+          CJ       1.00      1.00      1.00        31
+           D       0.98      0.95      0.97        60
+          DT       0.96      0.97      0.96        96
+           N       0.96      0.94      0.95       752
+          NM       0.00      0.00      0.00         0
+        NM-A       0.61      0.60      0.61        72
+        NM-B       0.90      0.90      0.90       486
+        NM-V       0.69      0.67      0.68        30
+         NPL       0.98      0.96      0.97       124
+           P       0.97      0.98      0.97       162
+         PRE       0.87      0.88      0.88       116
+           V       0.89      0.94      0.92       306
+          VM       0.97      0.88      0.92        33
+
+    accuracy                           0.92      2268
+   macro avg       0.83      0.82      0.82      2268
+weighted avg       0.92      0.92      0.92      2268
+
+
+Run Configuration:
+Command: /opt/homebrew/Cellar/python@3.12/3.12.12_2/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python main --mode train --model_type lm_based --tagger-data --synthetic-data
+Split seed: 658
+Train seed: 209
+Datasets: tagger_data, synthetic_pos_data_full
+Features: context, hungarian, cvr, digit, digit_connector, plural_suffix, type, type_overlap, language, sys_sim
+CLI options:
+  address: None
+  config_path: serve.json
+  diagnostics_output_dir: output/error_analysis
+  features: None
+  input_path: None
+  local: False
+  mode: train
+  model_dir: None
+  model_type: lm_based
+  pattern_postprocessing: None
+  port: None
+  predictions_path: output/holdout_predictions.csv
+  protocol: None
+  report_path: holdout_report.txt
+  use_synthetic_data: True
+  use_tagger_data: True
+  version: False
+  word: None
+Best CV fold: 2
+Selected retrain epochs: 5.00
+Best model dir: /Users/cashley/Documents/rit/courses/swen-780/scanl_tagger/output/best_model
+
+Active holdout prediction mode: raw
+
+Inference Time: 54.26s for 868 identifiers (17952 tokens)
+Tokens/sec: 330.86
+Identifiers/sec: 16.00
+
+Raw Held-Out Metrics:
+Final Macro F1 on Held-Out Set: 0.8935
+Final Token-level Accuracy on Held-Out Set: 0.9206
+Final Identifier-level Accuracy on Held-Out Set: 0.8191
+
+Postprocessed Held-Out Metrics:
+Final Macro F1 on Held-Out Set: 0.8245
+Final Token-level Accuracy on Held-Out Set: 0.9202
+Final Identifier-level Accuracy on Held-Out Set: 0.8180
+
+Selected Output Metrics:
+Final Macro F1 on Held-Out Set: 0.8935
+Final Token-level Accuracy on Held-Out Set: 0.9206
+Final Identifier-level Accuracy on Held-Out Set: 0.8191

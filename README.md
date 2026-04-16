@@ -103,18 +103,7 @@ When `--model_dir` is provided for LM training, the best saved checkpoint is wri
 | **Token Accuracy**       | 0.9569  |
 | **Identifier Accuracy**  | 0.9053  |
 
-| Label | Precision | Recall | F1    | Support |
-|-------|-----------|--------|-------|---------|
-| CJ    | 0.88      | 0.88   | 0.88  | 8       |
-| D     | 0.98      | 0.96   | 0.97  | 52      |
-| DT    | 0.95      | 0.93   | 0.94  | 45      |
-| N     | 0.94      | 0.94   | 0.94  | 418     |
-| NM    | 0.91      | 0.93   | 0.92  | 440     |
-| NPL   | 0.97      | 0.97   | 0.97  | 79      |
-| P     | 0.94      | 0.92   | 0.93  | 79      |
-| PRE   | 0.79      | 0.79   | 0.79  | 68      |
-| V     | 0.89      | 0.84   | 0.86  | 110     |
-| VM    | 0.79      | 0.85   | 0.81  | 13      |
+Detailed per-label metrics now depend on the split nominal-modifier labels (`NM-A`, `NM-B`, `NM-V`) and are reported per run in holdout_report.txt.
 
 Current release-candidate training command:
 
@@ -152,7 +141,9 @@ python main --mode train --model_type lm_based --pattern-postprocessing --featur
 | CJ    | Conjunction                        | `and`, `or`, `but`             |
 | P     | Preposition                        | `with`, `for`, `in`            |
 | NPL   | Plural Noun                        | `elements`, `indices`          |
-| NM    | Noun Modifier (adjective-like)     | `max`, `total`, `employee`     |
+| NM-A  | Noun Modifier adjacent to noun head| `employee` in `employeeName`   |
+| NM-B  | Earlier noun modifier in a chain   | `account` in `accountStatusType` |
+| NM-V  | Verb-derived noun modifier         | `running`, `cached`, `read`    |
 | V     | Verb                               | `get`, `set`, `delete`         |
 | VM    | Verb Modifier (adverb-like)        | `quickly`, `deeply`            |
 | D     | Digit                              | `1`, `2`, `10`, `0xAF`         |

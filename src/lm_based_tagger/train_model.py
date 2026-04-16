@@ -31,21 +31,24 @@ from src.lm_based_tagger.distilbert_preprocessing import (
     tokenize_and_align_labels,
 )
 
-# If CUDA is available, use it; otherwise fallback to CPU
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+# Device selection: CUDA → MPS (Apple Silicon) → CPU
+if torch.cuda.is_available():
+    device = torch.device("cuda")
+else:
+    device = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
 print("Using device:", device)
 
 
 def _configure_torch_runtime() -> None:
-    """Configure CUDA for reproducible training runs."""
-    if device.type != "cuda":
-        return
-
-    torch.backends.cuda.matmul.allow_tf32 = True
-    torch.backends.cudnn.allow_tf32 = True
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
-    torch.set_float32_matmul_precision("high")
+    """Configure GPU acceleration for reproducible training runs."""
+    if device.type == "cuda":
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
+        torch.set_float32_matmul_precision("high")
+    elif device.type == "mps":
+        torch.set_float32_matmul_precision("high")
 
 # === Random Seeds ===
 SPLIT_SEED = 658
@@ -59,15 +62,15 @@ torch.backends.cudnn.benchmark = False
 _configure_torch_runtime()
 
 # === Hyperparameters / Config ===
-K = 2                     # number of CV folds
+K = 2                     # number of CV folds (reduce to 1 for faster iteration on M1)
 HOLDOUT_RATIO = 0.20      # 20% held out for final evaluation
-EPOCHS = 5            # number of epochs per fold
+EPOCHS = 5            # reduced epochs for M1 (was 5) - early stopping will prevent underfitting
 EARLY_STOP = 2            # patience for early stopping
-LOW_FREQ_TAGS = {"CJ", "VM", "PRE", "V"}
-PRIOR_TAGS = {"PRE", "NM", "N"}
+LOW_FREQ_TAGS = {"CJ", "VM", "PRE", "V", "NM-A", "NM-V" }
+PRIOR_TAGS = {"PRE", "N", "NM-A", "NM-V", "NM-B"} #TODO: play with different NM tags in here
 
 # Curated mapping: common programming verbs → synonyms that are also clearly verbs.
-# Only words that are rarely ambiguous as NM/N in identifier naming are included.
+# Only words that are rarely ambiguous as nominal modifiers or nouns in identifier naming are included.
 # Used by _augment_verb_examples() to synthesise new V-tagged training rows.
 VERB_SYNONYMS: Dict[str, List[str]] = {
     # Read / Load / Fetch
@@ -204,6 +207,89 @@ VERB_SYNONYMS: Dict[str, List[str]] = {
     "decrypt":     ["decode", "decipher"],
 }
 
+# Curated mapping: common verbal modifiers tagged NM-V → alternatives that are also
+# commonly used as identifier modifiers in the corpus (for example "working",
+# "polling", "remove", "read"). This mirrors VERB_SYNONYMS but targets tokens
+# functioning as modifiers rather than the main action word.
+NMV_SYNONYMS: Dict[str, List[str]] = {
+    "accepting":    ["receiving", "handling", "processing"],
+    "bounding":     ["limiting", "clamping", "constraining"],
+    "built":        ["generated", "constructed", "compiled"],
+    "caching":      ["buffering", "storing", "memoizing"],
+    "docking":      ["anchoring", "attaching", "mounting"],
+    "drawing":      ["rendering", "painting", "plotting"],
+    "embedded":     ["integrated", "inlined", "nested"],
+    "encapsulating": ["wrapping", "containing", "bundling"],
+    "existing":     ["cached", "stored", "present"],
+    "expiring":     ["aging", "lapsing", "timed"],
+    "fetch":        ["read", "pull", "retrieve"],
+    "filter":       ["select", "screen", "prune"],
+    "get":          ["fetch", "read", "retrieve"],
+    "missing":      ["omitted", "skipped", "absent"],
+    "naming":       ["labeling", "renaming", "formatting"],
+    "numbering":    ["indexing", "labeling", "ordering"],
+    "ongoing":      ["running", "active", "processing"],
+    "polling":      ["watching", "monitoring", "checking"],
+    "processing":   ["handling", "parsing", "routing"],
+    "read":         ["loaded", "parsed", "fetched"],
+    "remaining":    ["pending", "retained", "leftover"],
+    "remove":       ["delete", "clear", "detach"],
+    "replace":      ["swap", "substitute", "override"],
+    "rolling":      ["moving", "sliding", "spinning"],
+    "running":      ["active", "executing", "processing"],
+    "save":         ["store", "persist", "write"],
+    "stubbing":     ["mocking", "faking", "shimming"],
+    "supported":    ["enabled", "backed", "handled"],
+    "waiting":      ["pending", "blocking", "queued"],
+    "working":      ["active", "running", "live"],
+}
+
+
+def _augment_tagged_examples(
+    df: pd.DataFrame,
+    rng: random.Random,
+    *,
+    target_tag: str,
+    synonym_map: Dict[str, List[str]],
+    max_syns: int = 2,
+) -> pd.DataFrame:
+    """Generate synthetic rows by replacing tagged tokens with curated alternatives."""
+    new_rows = []
+    for _, row in df.iterrows():
+        tokens: List[str] = list(row["tokens"])
+        tags: List[str] = list(row["tags"])
+
+        substitutable = [
+            (i, tokens[i])
+            for i, tag in enumerate(tags)
+            if tag == target_tag and tokens[i].lower() in synonym_map
+        ]
+        if not substitutable:
+            continue
+
+        generated = 0
+        for pos, token in substitutable:
+            if generated >= max_syns:
+                break
+            synonyms = synonym_map[token.lower()]
+            capitalize = token[0].isupper() if token else False
+            n_to_sample = min(max_syns - generated, len(synonyms))
+            sampled = rng.sample(synonyms, n_to_sample)
+            for syn in sampled:
+                if generated >= max_syns:
+                    break
+                syn_tok = syn[0].upper() + syn[1:] if capitalize else syn
+                new_tokens = tokens.copy()
+                new_tokens[pos] = syn_tok
+                new_row = row.copy()
+                new_row["tokens"] = new_tokens
+                new_rows.append(new_row)
+                generated += 1
+
+    if not new_rows:
+        return pd.DataFrame(columns=df.columns)
+    return pd.DataFrame(new_rows)
+
 
 def _augment_verb_examples(df: pd.DataFrame, rng: random.Random) -> pd.DataFrame:
     """
@@ -224,52 +310,37 @@ def _augment_verb_examples(df: pd.DataFrame, rng: random.Random) -> pd.DataFrame
     Returns:
         DataFrame of newly-synthesised rows (may be empty if nothing is substitutable).
     """
-    MAX_SYNS = 2  # max new synthetic examples per original row
+    return _augment_tagged_examples(
+        df,
+        rng,
+        target_tag="V",
+        synonym_map=VERB_SYNONYMS,
+        max_syns=2,
+    )
 
-    new_rows = []
-    for _, row in df.iterrows():
-        tokens: List[str] = list(row["tokens"])
-        tags:   List[str] = list(row["tags"])
 
-        # Positions that are V-tagged and whose lowercase token has synonyms
-        substitutable = [
-            (i, tokens[i])
-            for i, tag in enumerate(tags)
-            if tag == "V" and tokens[i].lower() in VERB_SYNONYMS
-        ]
-        if not substitutable:
-            continue
+def _augment_nmv_examples(df: pd.DataFrame, rng: random.Random) -> pd.DataFrame:
+    """
+    Generate synthetic training rows by substituting NM-V-tagged tokens.
 
-        generated = 0
-        for pos, token in substitutable:
-            if generated >= MAX_SYNS:
-                break
-            synonyms = VERB_SYNONYMS[token.lower()]
-            # Preserve original casing style (Title-case → Title-case, lower → lower)
-            capitalize = token[0].isupper() if token else False
-            n_to_sample = min(MAX_SYNS - generated, len(synonyms))
-            sampled = rng.sample(synonyms, n_to_sample)
-            for syn in sampled:
-                if generated >= MAX_SYNS:
-                    break
-                syn_tok = syn[0].upper() + syn[1:] if capitalize else syn
-                new_tokens = tokens.copy()
-                new_tokens[pos] = syn_tok
-                new_row = row.copy()
-                new_row["tokens"] = new_tokens
-                new_rows.append(new_row)
-                generated += 1
-
-    if not new_rows:
-        return pd.DataFrame(columns=df.columns)
-    return pd.DataFrame(new_rows)
+    Mirrors _augment_verb_examples(), but targets verbal modifiers such as
+    "working", "polling", "read", or "remove" that appear as NM-V in the
+    identifier corpus.
+    """
+    return _augment_tagged_examples(
+        df,
+        rng,
+        target_tag="NM-V",
+        synonym_map=NMV_SYNONYMS,
+        max_syns=2,
+    )
 
 
 def _prepare_training_frame(
     df: pd.DataFrame,
     *,
     augmentation_seed: int,
-) -> Tuple[pd.DataFrame, int]:
+) -> Tuple[pd.DataFrame, int, int]:
     """Apply fold-safe resampling and augmentation to a training frame."""
     prepared_df = df.reset_index(drop=True).copy()
 
@@ -282,7 +353,11 @@ def _prepare_training_frame(
     if not verb_aug_df.empty:
         prepared_df = pd.concat([prepared_df, verb_aug_df], ignore_index=True)
 
-    return prepared_df, len(verb_aug_df)
+    nmv_aug_df = _augment_nmv_examples(prepared_df, random.Random(augmentation_seed + 10_000))
+    if not nmv_aug_df.empty:
+        prepared_df = pd.concat([prepared_df, nmv_aug_df], ignore_index=True)
+
+    return prepared_df, len(verb_aug_df), len(nmv_aug_df)
 
 
 def _extract_best_epoch(trainer: Trainer) -> float:
@@ -311,7 +386,7 @@ def _build_position0_label_priors(
 ) -> Dict[str, Any]:
     """Learn conservative label priors for the first identifier token.
 
-    The goal is to correct recurring PRE/NM/N confusions for token prefixes that are
+    The goal is to correct recurring PRE/nominal/N confusions for token prefixes that are
     stable in the training corpus, without overriding context-sensitive open-class words.
     """
 
@@ -372,7 +447,7 @@ def _build_position0_label_priors(
     }
 
 # === Label List & Mappings ===
-LABEL_LIST = ["CJ", "D", "DT", "N", "NM-A", "NM-B", "NPL", "P", "PRE", "V", "VM"]
+LABEL_LIST = ["CJ", "D", "DT", "N", "NM-A", "NM-B", "NM-V", "NPL", "P", "PRE", "V", "VM"] # pull from enhancements branch
 LABEL2ID   = {label: i for i, label in enumerate(LABEL_LIST)}
 ID2LABEL   = {i: label for label, i in LABEL2ID.items()}
 
@@ -430,13 +505,13 @@ def compute_metrics(eval_pred):
     Example (logits of shape [B=2, T=3, C=4]):
         preds = np.array([
             [  # Example 1 (B=0)
-                [0.1, 2.5, 0.3, -1.0],  # Token 1 → class 1 (NM)
+                [0.1, 2.5, 0.3, -1.0],  # Token 1 → class 1 (NM-A)
                 [1.5, 0.4, 0.2, -0.5], # Token 2 → class 0 (V)
                 [0.3, 0.1, 3.2, 0.0],  # Token 3 → class 2 (N)
             ],
             [  # Example 2 (B=1)
                 [0.2, 0.1, 0.4, 2.1],  # Token 1 → class 3 (P)
-                [0.9, 1.0, 0.3, 0.0],  # Token 2 → class 1 (NM)
+                [0.9, 1.0, 0.3, 0.0],  # Token 2 → class 1 (NM-A)
                 [1.1, 1.1, 1.1, 1.1],  # Token 3 → tie (say model picks class 0)
             ]
         ])
@@ -445,8 +520,8 @@ def compute_metrics(eval_pred):
             → [[1, 0, 2],  # Example 1 predictions
                [3, 1, 0]]  # Example 2 predictions
 
-        Gold:  [V, NM, N]    → label_row = [-100, 1, -100, 2, -100, 3]
-        Pred:  [V, NM, N]    → pred_row  =         [1,        2,       3]
+        Gold:  [V, NM-A, N]  → label_row = [-100, 1, -100, 2, -100, 3]
+        Pred:  [V, NM-A, N]  → pred_row  =         [1,        2,       3]
         All tokens match → example_correct = True
     """
     # 1) Extract predictions and labels
@@ -510,22 +585,42 @@ def _cuda_supports_bf16() -> bool:
 
 def _get_lm_runtime_config(train_examples: int, eval_examples: int) -> Dict[str, Any]:
     """Choose throughput-oriented runtime settings for the active device."""
+    # Apple Silicon (MPS) configuration: optimized for M1/M2 MacBook Air/Pro
+    if device.type == "mps":
+        return {
+            "train_batch_size": 8,  # M1 has ~8-10GB unified memory; smaller batches prevent OOM
+            "eval_batch_size": 16,  # can afford slightly larger for evaluation
+            "gradient_accumulation_steps": 1,
+            "warmup_steps": max(1, math.ceil(0.1 * (train_examples / 8) * EPOCHS)),
+            "fp16": False,  # MPS doesn't support fp16 well; stick with fp32
+            "bf16": False,  # M1 doesn't support bf16 natively
+            "dataloader_num_workers": 2,  # M1 has 4-8 cores; use 2 to prevent contention
+            "pin_memory": False,  # no separate GPU memory on M1
+            "persistent_workers": False,
+            "pad_to_multiple_of": 8,
+            "eval_accumulation_steps": None,
+            "optim": "adamw_torch",
+            "torch_compile": False,  # not well-supported on MPS yet
+            "viterbi_batch_size": min(16, max(8, eval_examples)),
+        }
+    
+    # CPU-only fallback (for non-M1 Macs or troubleshooting)
     if device.type != "cuda":
         return {
-            "train_batch_size": 16,
+            "train_batch_size": 8,
             "eval_batch_size": 16,
             "gradient_accumulation_steps": 1,
-            "warmup_steps": max(1, math.ceil(0.1 * (train_examples / 16) * EPOCHS)),
+            "warmup_steps": max(1, math.ceil(0.1 * (train_examples / 8) * EPOCHS)),
             "fp16": False,
             "bf16": False,
-            "dataloader_num_workers": min(4, os.cpu_count() or 1),
+            "dataloader_num_workers": 2,
             "pin_memory": False,
             "persistent_workers": False,
             "pad_to_multiple_of": None,
             "eval_accumulation_steps": None,
             "optim": "adamw_torch",
             "torch_compile": False,
-            "viterbi_batch_size": min(32, max(16, eval_examples)),
+            "viterbi_batch_size": min(16, max(8, eval_examples)),
         }
 
     total_vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
@@ -637,13 +732,13 @@ def _load_lm_training_dataframe(
         {
             "enabled": use_tagger_data,
             "name": "tagger_data",
-            "path": os.path.join(script_dir, "input", "tagger_data.tsv"),
+            "path": os.path.join(script_dir, "input", "tagger_data-converted.tsv"),
             "read_kwargs": {"sep": "\t", "dtype": str},
         },
         {
             "enabled": use_synthetic_data,
             "name": "synthetic_pos_data_full",
-            "path": os.path.join(script_dir, "input", "synthetic_pos_data_full.csv"),
+            "path": os.path.join(script_dir, "input", "synthetic_pos_data_full-converted.csv"),
             "read_kwargs": {"dtype": str},
         },
     ]
@@ -687,11 +782,11 @@ def train_lm(
 
     Enabled input datasets must contain:
         - SPLIT: tokenized identifier as space-separated subtokens (e.g., "get Employee Name")
-        - GRAMMAR_PATTERN: space-separated labels (e.g., "V NM N")
+        - GRAMMAR_PATTERN: space-separated labels (e.g., "V NM-A N")
         - CONTEXT: usage context string (e.g., FUNCTION, PARAMETER, ...)
 
     Example input row:
-        SPLIT="get Employee Name", GRAMMAR_PATTERN="V NM N", CONTEXT="FUNCTION"
+        SPLIT="get Employee Name", GRAMMAR_PATTERN="V NM-A N", CONTEXT="FUNCTION"
 
     Output:
         - Trained model checkpoints (best fold + final eval)
@@ -699,7 +794,6 @@ def train_lm(
         - Text report of macro-F1, token-level and identifier-level accuracy
     """
     # 1) Paths
-    input_path = os.path.join(script_dir, "input", "tagger_data_converted.tsv")
     output_dir = os.path.join(script_dir, "output")
     os.makedirs(output_dir, exist_ok=True)
     best_model_dir = model_dir or os.path.join(output_dir, "best_model")
@@ -759,13 +853,15 @@ def train_lm(
         fold_test_df  = train_df.iloc[test_idx].reset_index(drop=True)
 
         # Apply resampling and verb augmentation only inside the fold training slice.
-        fold_train_df, verb_aug_count = _prepare_training_frame(
+        fold_train_df, verb_aug_count, nmv_aug_count = _prepare_training_frame(
             fold_train_df,
             augmentation_seed=TRAIN_SEED + fold,
         )
-        if verb_aug_count:
-            print(f"  Verb augmentation added {verb_aug_count} synthetic rows "
-                  f"(fold train size: {len(fold_train_df)})")
+        if verb_aug_count or nmv_aug_count:
+            print(
+                f"  Augmentation added {verb_aug_count} V rows and {nmv_aug_count} NM-V rows "
+                f"(fold train size: {len(fold_train_df)})"
+            )
 
         # 7b) Build HuggingFace Datasets via prepare_dataset(...) 
         fold_train_dataset = prepare_dataset(fold_train_df, LABEL2ID, selected_features=selected_features)
@@ -825,6 +921,7 @@ def train_lm(
             "report_to": "none",
             "seed": TRAIN_SEED,
             "dataloader_num_workers": runtime_config["dataloader_num_workers"],
+            "use_cpu": (device.type != "cuda" and device.type != "mps"),
         }
 
         if _training_arguments_supports("data_seed"):
@@ -933,13 +1030,14 @@ def train_lm(
         f"selected epochs = {best_num_train_epochs:.2f}"
     )
 
-    full_train_df, final_verb_aug_count = _prepare_training_frame(
+    full_train_df, final_verb_aug_count, final_nmv_aug_count = _prepare_training_frame(
         train_df,
         augmentation_seed=TRAIN_SEED + K + 1,
     )
-    if final_verb_aug_count:
+    if final_verb_aug_count or final_nmv_aug_count:
         print(
-            f"Final retrain verb augmentation added {final_verb_aug_count} synthetic rows "
+            f"Final retrain augmentation added {final_verb_aug_count} V rows and "
+            f"{final_nmv_aug_count} NM-V rows "
             f"(train size: {len(full_train_df)})"
         )
 
@@ -1080,7 +1178,7 @@ def train_lm(
     flat_pred_post = []
     for _, row in val_df.iterrows():
         tokens     = row["tokens"]            # e.g. ["my", "Identifier", "Name"]
-        true_tags  = row["tags"]              # e.g. ["NM", "DT", "DT"]
+        true_tags  = row["tags"]              # e.g. ["NM-A", "DT", "DT"]
         context    = row.get("CONTEXT", "")   # e.g. "FUNCTION"
         type_str   = row.get("TYPE", "")      # if present; otherwise ""
         language   = row.get("LANGUAGE", "")  # if present; otherwise ""

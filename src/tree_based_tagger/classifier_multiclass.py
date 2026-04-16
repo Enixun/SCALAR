@@ -180,7 +180,7 @@ def train_tree(config):
                 if value in universal_to_custom:
                     category_map[value] = custom_to_numeric[universal_to_custom[value]]
                 else:
-                    category_map[value] = custom_to_numeric['NOUN']  # Assign 'NM' (8) for unknown categories
+                    category_map[value] = custom_to_numeric['NOUN']  # Assign default noun category for unknown labels
 
             df_features.loc[:, category_column] = df_features[category_column].map(category_map)
        
